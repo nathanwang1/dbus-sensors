@@ -781,6 +781,16 @@ int decodeGetInventoryInformationResponse(
         return EINVAL;
     }
 
+    // Ensure the received buffer actually contains the number of payload
+    // bytes advertised by the (device-controlled) data_size field before
+    // reading it. Without this check a short response with an inflated
+    // data_size would cause an out-of-bounds read below.
+    if (buf.size() <
+        sizeof(ocp::accelerator_management::CommonResponse) + dataSize)
+    {
+        return EINVAL;
+    }
+
     const uint8_t* dataPtr = response->data.data();
 
     switch (propertyId)

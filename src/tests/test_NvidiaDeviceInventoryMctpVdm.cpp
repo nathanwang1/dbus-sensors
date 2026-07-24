@@ -4,8 +4,10 @@
 #include <endian.h>
 
 #include <array>
+#include <cerrno>
 #include <cstdint>
 #include <cstring>
+#include <span>
 #include <string>
 #include <variant>
 #include <vector>
@@ -111,6 +113,45 @@ TEST(NvidiaGpuMctpVdmTest, DecodeInventoryDeviceGuid)
     EXPECT_EQ(reasonCode, 0);
     EXPECT_TRUE(std::holds_alternative<std::vector<uint8_t>>(info));
     EXPECT_EQ(std::get<std::vector<uint8_t>>(info), dummyGuid);
+}
+
+TEST(NvidiaGpuMctpVdmTest, DecodeInventoryRejectsInflatedDataSize)
+{
+    // A malicious/faulty device reports a large data_size but sends a
+    // truncated response. Decoding must reject it rather than reading past
+    // the end of the received buffer.
+    std::array<uint8_t, 256> buf{};
+    auto* response =
+        reinterpret_cast<ocp::accelerator_management::CommonResponse*>(
+            buf.data());
+
+    response->msgHdr.hdr.pci_vendor_id = htobe16(0x10DE);
+    response->msgHdr.hdr.instance_id = 0x01;
+    response->msgHdr.hdr.ocp_version = 0x89;
+    response->msgHdr.hdr.ocp_accelerator_management_msg_type =
+        static_cast<uint8_t>(
+            ocp::accelerator_management::MessageType::RESPONSE);
+    response->command = static_cast<uint8_t>(
+        PlatformEnvironmentalCommands::GET_INVENTORY_INFORMATION);
+    response->completion_code = static_cast<uint8_t>(
+        ocp::accelerator_management::CompletionCode::SUCCESS);
+    response->reserved = 0;
+    response->data_size = htole16(100); // claims 100 payload bytes
+
+    // Only expose a buffer with a single payload byte actually present.
+    std::span<const uint8_t> truncated(
+        buf.data(),
+        sizeof(ocp::accelerator_management::CommonResponse) + 1);
+
+    ocp::accelerator_management::CompletionCode cc =
+        ocp::accelerator_management::CompletionCode::ERROR;
+    uint16_t reasonCode = 0;
+    InventoryValue info;
+
+    auto rc = decodeGetInventoryInformationResponse(
+        truncated, cc, reasonCode, InventoryPropertyId::BOARD_PART_NUMBER,
+        info);
+    EXPECT_EQ(rc, EINVAL);
 }
 
 // NOLINTEND(cppcoreguidelines-pro-type-reinterpret-cast)
