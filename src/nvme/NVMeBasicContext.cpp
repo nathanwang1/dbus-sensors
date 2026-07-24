@@ -134,12 +134,13 @@ static ssize_t processBasicQueryStream(FileHandle& in, FileHandle& out)
         ssize_t rc = ::read(in.handle(), &req, sizeof(req));
         if (rc != static_cast<ssize_t>(sizeof(req)))
         {
+            int err = errno;
             lg2::error(
                 "Failed to read request from in descriptor '{ERROR_MESSAGE}'",
-                "ERROR_MESSAGE", strerror(errno));
-            if (rc != 0)
+                "ERROR_MESSAGE", strerror(err));
+            if (rc < 0)
             {
-                return -errno;
+                return -err;
             }
             return -EIO;
         }
@@ -150,14 +151,15 @@ static ssize_t processBasicQueryStream(FileHandle& in, FileHandle& out)
         /* Write out the response length */
         len = resp.size();
         rc = ::write(out.handle(), &len, sizeof(len));
-        if (rc != sizeof(len))
+        if (rc != static_cast<ssize_t>(sizeof(len)))
         {
+            int err = errno;
             lg2::error(
-                "Failed to write block ({LEN}) length to out descriptor: '{ERRNO}'",
-                "LEN", len, "ERRNO", strerror(static_cast<int>(-rc)));
-            if (rc != 0)
+                "Failed to write block ({LEN}) length to out descriptor: '{ERROR_MESSAGE}'",
+                "LEN", len, "ERROR_MESSAGE", strerror(err));
+            if (rc < 0)
             {
-                return -errno;
+                return -err;
             }
             return -EIO;
         }
@@ -170,14 +172,11 @@ static ssize_t processBasicQueryStream(FileHandle& in, FileHandle& out)
             ssize_t egress = ::write(out.handle(), &(*cursor), lenRemaining);
             if (egress == -1)
             {
+                int err = errno;
                 lg2::error(
                     "Failed to write block data of length '{LEN}' to out pipe: '{ERROR_MESSAGE}'",
-                    "LEN", lenRemaining, "ERROR_MESSAGE", strerror(errno));
-                if (rc != 0)
-                {
-                    return -errno;
-                }
-                return -EIO;
+                    "LEN", lenRemaining, "ERROR_MESSAGE", strerror(err));
+                return -err;
             }
 
             cursor += egress;
