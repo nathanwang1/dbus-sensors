@@ -1324,6 +1324,9 @@ int main()
             }
             catch (const std::bad_variant_access& err)
             {
+                lg2::error(
+                    "Unexpected variant type for 'Present' property on '{PATH}': '{ERR}'",
+                    "PATH", path, "ERR", err);
                 return;
             }
 
