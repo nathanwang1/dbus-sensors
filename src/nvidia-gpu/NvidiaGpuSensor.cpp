@@ -21,11 +21,9 @@
 #include <sdbusplus/asio/connection.hpp>
 #include <sdbusplus/asio/object_server.hpp>
 
-#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
-#include <optional>
 #include <span>
 #include <string>
 #include <system_error>
@@ -53,19 +51,8 @@ NvidiaGpuTempSensor::NvidiaGpuTempSensor(
     std::string dbusPath =
         sensorPathPrefix + "temperature/"s + escapeName(name);
 
-    sensorInterface = objectServer.add_interface(
-        dbusPath, "xyz.openbmc_project.Sensor.Value");
-
-    for (const auto& threshold : thresholds)
-    {
-        std::string interface = thresholds::getInterface(threshold.level);
-        thresholdInterfaces[static_cast<size_t>(threshold.level)] =
-            objectServer.add_interface(dbusPath, interface);
-    }
-
-    association = objectServer.add_interface(dbusPath, association::interface);
-
-    setInitialProperties(sensor_paths::unitDegreesC);
+    nvidia_sensor_utils::addValueInterfaces(*this, objectServer, dbusPath,
+                                            sensor_paths::unitDegreesC);
 
     if (sensorId == gpuTLimitSensorId)
     {
@@ -87,34 +74,14 @@ NvidiaGpuTempSensor::NvidiaGpuTempSensor(
         }
     }
 
-    const std::optional<std::string> physicalContext =
-        nvidia_sensor_utils::deviceTypeToPhysicalContext(deviceType);
-
-    if (physicalContext)
-    {
-        commonPhysicalContextInterface = objectServer.add_interface(
-            dbusPath, "xyz.openbmc_project.Common.PhysicalContext");
-
-        commonPhysicalContextInterface->register_property("Type",
-                                                          *physicalContext);
-
-        if (!commonPhysicalContextInterface->initialize())
-        {
-            lg2::error(
-                "Error initializing PhysicalContext Interface for Temperature Sensor for eid {EID} and sensor id {SID}",
-                "EID", eid, "SID", sensorId);
-        }
-    }
+    commonPhysicalContextInterface =
+        nvidia_sensor_utils::addPhysicalContextInterface(
+            objectServer, dbusPath, deviceType, "Temperature", eid, sensorId);
 }
 
 NvidiaGpuTempSensor::~NvidiaGpuTempSensor()
 {
-    for (const auto& iface : thresholdInterfaces)
-    {
-        objectServer.remove_interface(iface);
-    }
-    objectServer.remove_interface(association);
-    objectServer.remove_interface(sensorInterface);
+    nvidia_sensor_utils::removeValueInterfaces(*this, objectServer);
     if (sensorTypeInterface)
     {
         objectServer.remove_interface(sensorTypeInterface);
